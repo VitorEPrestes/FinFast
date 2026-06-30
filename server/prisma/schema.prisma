@@ -1,0 +1,593 @@
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../../node_modules/.prisma/client"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ────────────────────────────────────────────────────────────────────
+
+enum Theme {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum AccountType {
+  CHECKING
+  SAVINGS
+  CREDIT_CARD
+  INVESTMENT
+  CASH
+  OTHER
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum RecurFrequency {
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum GoalStatus {
+  ACTIVE
+  COMPLETED
+  PAUSED
+  CANCELLED
+}
+
+enum NotificationType {
+  BUDGET_ALERT
+  GOAL_REACHED
+  RECURRING_CREATED
+  INSTALLMENT_DUE
+  FUTURE_EXPENSE_REMINDER
+  SYSTEM
+}
+
+enum YieldType {
+  CDI
+  CDB
+  LCI
+  LCA
+  POUPANCA
+  FIXED
+  OTHER
+}
+
+enum CreditCardStatementStatus {
+  OPEN
+  CLOSED
+  OVERDUE
+  PAID
+}
+
+enum InvestmentType {
+  FII
+  ACAO
+  ETF
+  BDR
+  CRIPTO
+  OTHER
+}
+
+enum InvestmentOperationType {
+  BUY
+  SELL
+}
+
+enum FiiSector {
+  LOGISTICA
+  SHOPPING
+  LAJES_CORPORATIVAS
+  RESIDENCIAL
+  AGRO
+  PAPEL
+  RECEBIVEL
+  HOTEL
+  FUNDO_DE_FUNDO
+  HIBRIDO
+  OTHER
+}
+
+enum LoanStatus {
+  ACTIVE
+  PAID
+  CANCELLED
+}
+
+// ─── USER ─────────────────────────────────────────────────────────────────────
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  passwordHash      String
+  name              String
+  avatarUrl         String?
+  timezone          String    @default("America/Sao_Paulo")
+  preferredCurrency String    @default("BRL")
+  theme             Theme     @default(SYSTEM)
+  emailVerified       Boolean   @default(false)
+  emailVerifyToken    String?
+  resetToken          String?
+  resetTokenExpiry    DateTime?
+  isActive            Boolean   @default(true)
+  deletedAt           DateTime?
+  onboardingCompleted Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  refreshTokens    RefreshToken[]
+  accounts         Account[]
+  categories       Category[]
+  transactions     Transaction[]
+  installmentPlans InstallmentPlan[]
+  budgets          Budget[]
+  goals            Goal[]
+  recurringRules   RecurringRule[]
+  notifications    Notification[]
+  creditCardStatements CreditCardStatement[]
+  creditCardPayments   CreditCardPayment[]
+  savingsBoxes     SavingsBox[]
+  investments          Investment[]
+  investmentOperations InvestmentOperation[]
+  investmentDividends  InvestmentDividend[]
+  loans                Loan[]
+}
+
+// ─── REFRESH TOKEN ────────────────────────────────────────────────────────────
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  revokedAt DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ─── ACCOUNT ──────────────────────────────────────────────────────────────────
+
+model Account {
+  id             String      @id @default(cuid())
+  userId         String
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  type           AccountType
+  currency       String      @default("BRL")
+  initialBalance Decimal     @default(0) @db.Decimal(15, 2)
+  creditLimit    Decimal?    @db.Decimal(15, 2)
+  closingDay     Int?
+  dueDay         Int?
+  color          String?
+  icon           String?
+  isActive       Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  deletedAt      DateTime?
+
+  transactions Transaction[]
+  creditCardStatements CreditCardStatement[] @relation("CreditCardAccount")
+  creditCardPayments   CreditCardPayment[]   @relation("CreditCardPaymentSource")
+  investmentOperations InvestmentOperation[]  @relation("InvestmentOpAccount")
+  investmentDividends  InvestmentDividend[]   @relation("InvestmentDivAccount")
+
+  @@index([userId])
+  @@index([userId, isActive, type])
+}
+
+// ─── CATEGORY ─────────────────────────────────────────────────────────────────
+
+model Category {
+  id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  type      TransactionType
+  color     String
+  icon      String
+  isDefault Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@unique([userId, name, type])
+  @@index([userId])
+}
+
+// ─── TRANSACTION ──────────────────────────────────────────────────────────────
+
+model Transaction {
+  id              String            @id @default(cuid())
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId       String
+  account         Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  categoryId      String
+  category        Category          @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  type            TransactionType
+  amount          Decimal           @db.Decimal(15, 2)
+  description     String?
+  notes           String?
+  date            DateTime
+  tags            String[]
+  currency        String            @default("BRL")
+  isFuture        Boolean           @default(false)
+  isPaid          Boolean           @default(true)
+  reminderDate    DateTime?
+  installmentId   String?
+  installment     InstallmentEntry? @relation(fields: [installmentId], references: [id], onDelete: SetNull)
+  creditCardStatementId String?
+  creditCardStatement   CreditCardStatement? @relation(fields: [creditCardStatementId], references: [id])
+  savingsBoxId    String?
+  savingsBox      SavingsBox?       @relation(fields: [savingsBoxId], references: [id], onDelete: SetNull)
+  recurringRuleId String?
+  recurringRule   RecurringRule?    @relation(fields: [recurringRuleId], references: [id])
+  isTransfer      Boolean           @default(false)
+  isAdjustment    Boolean           @default(false)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  deletedAt       DateTime?
+
+  investmentOperation InvestmentOperation? @relation("InvestmentOpTransaction")
+  investmentDividend  InvestmentDividend?  @relation("InvestmentDivTransaction")
+
+  @@index([userId, date])
+  @@index([userId, type])
+  @@index([userId, categoryId])
+  @@index([accountId])
+  @@index([creditCardStatementId])
+  @@index([isTransfer])
+  @@index([userId, isFuture, date])
+  @@index([userId, isPaid, type])
+  @@index([userId, categoryId, date])
+  @@index([creditCardStatementId, type])
+  @@index([userId, deletedAt, date])
+}
+
+// ─── INSTALLMENT PLAN (PARCELAS) ──────────────────────────────────────────────
+
+model CreditCardStatement {
+  id          String                    @id @default(cuid())
+  userId      String
+  user        User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId   String
+  account     Account                   @relation("CreditCardAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  cycleStart  DateTime
+  closingDate DateTime
+  dueDate     DateTime
+  status      CreditCardStatementStatus @default(OPEN)
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+
+  transactions Transaction[]
+  payments     CreditCardPayment[]
+
+  @@unique([accountId, cycleStart, closingDate])
+  @@index([userId, dueDate])
+  @@index([accountId, closingDate])
+}
+
+model CreditCardPayment {
+  id            String              @id @default(cuid())
+  userId        String
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  statementId   String
+  statement     CreditCardStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  fromAccountId String
+  fromAccount   Account             @relation("CreditCardPaymentSource", fields: [fromAccountId], references: [id])
+  amount        Decimal             @db.Decimal(15, 2)
+  paymentDate   DateTime            @default(now())
+  notes         String?
+  createdAt     DateTime            @default(now())
+
+  @@index([userId, paymentDate])
+  @@index([statementId])
+  @@index([fromAccountId])
+}
+
+model InstallmentPlan {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  description          String
+  totalAmount          Decimal   @db.Decimal(15, 2)
+  numberOfInstallments Int
+  startDate            DateTime
+  accountId            String?
+  categoryId           String?
+  notes                String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  entries InstallmentEntry[]
+
+  @@index([userId])
+  @@index([accountId])
+  @@index([categoryId])
+}
+
+model InstallmentEntry {
+  id                String          @id @default(cuid())
+  installmentPlanId String
+  plan              InstallmentPlan @relation(fields: [installmentPlanId], references: [id], onDelete: Cascade)
+  installmentNumber Int
+  amount            Decimal         @db.Decimal(15, 2)
+  dueDate           DateTime
+  isPaid            Boolean         @default(false)
+  paidAt            DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  transactions Transaction[]
+
+  @@index([installmentPlanId])
+  @@index([installmentPlanId, isPaid])
+  @@index([dueDate])
+}
+
+// ─── RECURRING RULE ───────────────────────────────────────────────────────────
+
+model RecurringRule {
+  id          String          @id @default(cuid())
+  userId      String
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  description String
+  amount      Decimal         @db.Decimal(15, 2)
+  type        TransactionType
+  categoryId  String?
+  accountId   String?
+  frequency   RecurFrequency
+  interval    Int             @default(1)
+  startDate   DateTime
+  endDate     DateTime?
+  dayOfMonth  Int?
+  dayOfWeek   Int?
+  isActive    Boolean         @default(true)
+  lastRunAt   DateTime?
+  nextRunAt   DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  transactions Transaction[]
+
+  @@index([userId])
+  @@index([nextRunAt])
+  @@index([isActive, nextRunAt])
+  @@index([userId, isActive])
+}
+
+// ─── BUDGET ───────────────────────────────────────────────────────────────────
+
+model Budget {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  month       Int
+  year        Int
+  limitAmount Decimal  @db.Decimal(15, 2)
+  alertAt     Int      @default(80)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, categoryId, month, year])
+  @@index([userId, year, month])
+}
+
+// ─── GOAL ─────────────────────────────────────────────────────────────────────
+
+model Goal {
+  id            String     @id @default(cuid())
+  userId        String
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  targetAmount  Decimal    @db.Decimal(15, 2)
+  currentAmount Decimal    @default(0) @db.Decimal(15, 2)
+  deadline      DateTime?
+  icon          String?
+  color         String?
+  status        GoalStatus @default(ACTIVE)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  contributions GoalContribution[]
+
+  @@index([userId])
+  @@index([userId, status])
+}
+
+model GoalContribution {
+  id        String   @id @default(cuid())
+  goalId    String
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  amount    Decimal  @db.Decimal(15, 2)
+  note      String?
+  date      DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@index([goalId])
+  @@index([goalId, date])
+}
+
+// ─── SAVINGS BOX (CAIXINHA) ───────────────────────────────────────────────────
+
+model SavingsBox {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  provider  String?
+  yieldType YieldType @default(CDI)
+  yieldRate Decimal   @default(100) @db.Decimal(5, 2)
+  color     String?
+  icon      String?
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  transactions Transaction[]
+
+  @@index([userId])
+  @@index([userId, isActive])
+}
+
+// ─── INVESTMENT ───────────────────────────────────────────────────────────────
+
+model Investment {
+  id           String         @id @default(cuid())
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticker       String
+  name         String
+  type         InvestmentType @default(FII)
+  sector       FiiSector?
+  currentPrice Decimal?       @db.Decimal(15, 2)
+  color        String?
+  icon         String?
+  notes        String?
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  operations InvestmentOperation[]
+  dividends  InvestmentDividend[]
+
+  @@unique([userId, ticker])
+  @@index([userId])
+  @@index([userId, type])
+}
+
+model InvestmentOperation {
+  id            String                  @id @default(cuid())
+  userId        String
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  investmentId  String
+  investment    Investment              @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  type          InvestmentOperationType
+  quantity      Decimal                 @db.Decimal(15, 6)
+  price         Decimal                 @db.Decimal(15, 4)
+  fees          Decimal                 @default(0) @db.Decimal(15, 2)
+  totalAmount   Decimal                 @db.Decimal(15, 2)
+  date          DateTime
+  accountId     String
+  account       Account                 @relation("InvestmentOpAccount", fields: [accountId], references: [id])
+  transactionId String?                 @unique
+  transaction   Transaction?            @relation("InvestmentOpTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
+  notes         String?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+
+  @@index([userId])
+  @@index([investmentId])
+  @@index([investmentId, date])
+  @@index([userId, date])
+}
+
+model InvestmentDividend {
+  id             String      @id @default(cuid())
+  userId         String
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  investmentId   String
+  investment     Investment  @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  amountPerShare Decimal     @db.Decimal(15, 6)
+  quantity       Decimal     @db.Decimal(15, 6)
+  totalAmount    Decimal     @db.Decimal(15, 2)
+  paymentDate    DateTime
+  referenceDate  DateTime?
+  accountId      String
+  account        Account     @relation("InvestmentDivAccount", fields: [accountId], references: [id])
+  transactionId  String?     @unique
+  transaction    Transaction? @relation("InvestmentDivTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
+  notes          String?
+  createdAt      DateTime    @default(now())
+
+  @@index([userId])
+  @@index([investmentId])
+  @@index([investmentId, paymentDate])
+  @@index([userId, paymentDate])
+}
+
+// ─── NOTIFICATION ─────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  metadata  Json?
+  createdAt DateTime         @default(now())
+  deletedAt DateTime?
+
+  @@index([userId, isRead])
+  @@index([userId, type, createdAt])
+  @@index([userId, createdAt])
+}
+
+// ─── LOAN (EMPRESTIMO) ───────────────────────────────────────────────────────
+
+model Loan {
+  id               String     @id @default(cuid())
+  userId           String
+  user             User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  lender           String?
+  principal        Decimal    @db.Decimal(15, 2)
+  interestRate     Decimal    @default(0) @db.Decimal(7, 4)
+  numberOfPayments Int
+  startDate        DateTime
+  accountId        String?
+  categoryId       String?
+  status           LoanStatus @default(ACTIVE)
+  notes            String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  deletedAt        DateTime?
+
+  payments LoanPayment[]
+
+  @@index([userId])
+  @@index([userId, status])
+}
+
+model LoanPayment {
+  id            String    @id @default(cuid())
+  loanId        String
+  loan          Loan      @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  paymentNumber Int
+  amount        Decimal   @db.Decimal(15, 2)
+  principalPart Decimal   @db.Decimal(15, 2)
+  interestPart  Decimal   @db.Decimal(15, 2)
+  dueDate       DateTime
+  isPaid        Boolean   @default(false)
+  paidAt        DateTime?
+  transactionId String?   @unique
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([loanId])
+  @@index([loanId, isPaid])
+  @@index([dueDate])
+}
